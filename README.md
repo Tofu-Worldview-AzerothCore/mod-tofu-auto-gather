@@ -7,6 +7,7 @@ An AzerothCore module that automatically gathers mining nodes, herbs, and skinna
 - **Auto-Loot Gathering Nodes** — Mining veins and herb nodes within range are automatically harvested. The node despawns and follows its normal respawn cycle.
 - **Auto-Skinning** — Dead creatures that have been fully looted and are flagged as skinnable are automatically skinned. Works with creatures that require Herbalism or Mining to skin as well.
 - **Minimap Tracking** — Herb and mineral tracking are automatically enabled on the minimap for players with the corresponding skill. Both can be active simultaneously (bypasses the normal one-tracking-spell limit).
+- **Tracking Choices** (Tofu fork) — `.nodetrack <herbs|ore|fish|all> <on|off>` picks what a character tracks, in any mix (`.nodetrack` alone shows the choice; everything is on by default). Casting Find Herbs, Find Minerals, or Find Fish turns that kind on again. Kept in player setting `mod-auto-gather` index 0 (bits of what is off: 1 herbs, 2 ore, 4 fish), so worldserver.conf needs `EnablePlayerSettings = 1`.
 - **Skill Progression** — Gathering skill-ups happen normally, using the same formulas as the base game. Elite creatures give bonus skinning skill-ups.
 - **Bag Space Safety** — All items are checked against available bag space before gathering. If bags are full, the node/corpse is left intact.
 - **Quest Items & Gold** — Quest loot and gold from gathering nodes are collected automatically.

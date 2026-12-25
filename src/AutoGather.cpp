@@ -8,6 +8,7 @@
  */
 
 #include "Chat.h"
+#include "CommandScript.h"
 #include "Config.h"
 #include "Creature.h"
 #include "DataMap.h"
@@ -21,8 +22,11 @@
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "SharedDefines.h"
+#include "Spell.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
+#include "WorldSession.h"
+#include <string>
 
 // ---------------------------------------------------------------------------
 // Configuration
@@ -407,6 +411,85 @@ static void ResolveTrackingBits()
              herbTrackBit, mineTrackBit, fishTrackBit);
 }
 
+// ---------------------------------------------------------------------------
+// Tofu: which kinds a character wants on its minimap
+//
+// Player setting mod-auto-gather index 0 holds a bit for every kind the character turned OFF, so a character with no row tracks everything it can.
+// .nodetrack changes it, and casting a Find spell turns that kind on again. mod-tofu-character-services reads the same setting and runs the command for the Journal's Character Services page: change the source, index, bits, and command there too.
+// ---------------------------------------------------------------------------
+
+static std::string const TRACK_SETTING_SOURCE = "mod-auto-gather";
+static constexpr uint32 TRACK_SETTING_OFF = 0;
+
+struct TrackKind
+{
+    char const* name;   // as typed in .nodetrack
+    char const* label;  // as shown in chat
+    uint32 offBit;
+    uint32 spellId;
+    uint32 const& trackBit;
+};
+
+static constexpr uint32 SPELL_FIND_HERBS = 2383;
+static constexpr uint32 SPELL_FIND_MINERALS = 2580;
+static constexpr uint32 SPELL_FIND_FISH = 43308;
+
+static TrackKind const TRACK_KINDS[] =
+{
+    { "herbs", "Herbs", 0x1, SPELL_FIND_HERBS, herbTrackBit },
+    { "ore", "Ore", 0x2, SPELL_FIND_MINERALS, mineTrackBit },
+    { "fish", "Fishing pools", 0x4, SPELL_FIND_FISH, fishTrackBit }
+};
+
+// Bots have no minimap and no choice of their own, so they get no settings row.
+static uint32 TrackingOff(Player* player)
+{
+    return player->GetSession()->IsHeadless() ? 0 : player->GetPlayerSetting(TRACK_SETTING_SOURCE, TRACK_SETTING_OFF).value;
+}
+
+static bool CanTrack(Player* player, TrackKind const& kind)
+{
+    switch (kind.spellId)
+    {
+        case SPELL_FIND_HERBS:
+            return player->GetSkillValue(SKILL_HERBALISM) > 0;
+        case SPELL_FIND_MINERALS:
+            return player->GetSkillValue(SKILL_MINING) > 0;
+        default: // knows Find Fish (Weather-Beaten Journal) and has Fishing
+            return player->HasSpell(SPELL_FIND_FISH) && player->GetSkillValue(SKILL_FISHING) > 0;
+    }
+}
+
+// Puts the minimap in step with the character's skills and choices. Skinning has no tracking spell.
+static void ApplyTracking(Player* player)
+{
+    uint32 const off = TrackingOff(player);
+    for (TrackKind const& kind : TRACK_KINDS)
+    {
+        // Fishing pools: only when TrackFishing is on, so the stock Find Fish spell is untouched otherwise
+        if (!kind.trackBit || (kind.spellId == SPELL_FIND_FISH && !cfgTrackFishing))
+            continue;
+
+        bool const wanted = !(off & kind.offBit) && CanTrack(player, kind);
+        if (wanted == player->HasFlag(PLAYER_TRACK_RESOURCES, kind.trackBit))
+            continue;
+
+        if (wanted)
+            player->SetFlag(PLAYER_TRACK_RESOURCES, kind.trackBit);
+        else
+            player->RemoveFlag(PLAYER_TRACK_RESOURCES, kind.trackBit);
+    }
+}
+
+static void SetTracking(Player* player, TrackKind const& kind, bool on)
+{
+    uint32 const off = TrackingOff(player);
+    player->UpdatePlayerSetting(TRACK_SETTING_SOURCE, TRACK_SETTING_OFF, on ? off & ~kind.offBit : off | kind.offBit);
+    // The Find spell's own buff would stay lit, and come back at the next login, with nothing tracked.
+    if (!on)
+        player->RemoveAurasDueToSpell(kind.spellId);
+}
+
 // ===========================================================================
 //  SCRIPTS
 // ===========================================================================
@@ -443,7 +526,7 @@ class AutoGatherPlayerScript : public PlayerScript
 {
 public:
     AutoGatherPlayerScript() : PlayerScript("AutoGatherPlayerScript",
-        {PLAYERHOOK_ON_LOGIN, PLAYERHOOK_ON_UPDATE}) {}
+        {PLAYERHOOK_ON_LOGIN, PLAYERHOOK_ON_UPDATE, PLAYERHOOK_ON_SPELL_CAST}) {}
 
     void OnPlayerLogin(Player* player) override
     {
@@ -471,6 +554,26 @@ public:
             data->scanTimer -= p_time;
     }
 
+    // Casting a Find spell turns its kind on again (Tofu).
+    void OnPlayerSpellCast(Player* player, Spell* spell, bool /*skipCheck*/) override
+    {
+        if (!cfgEnable || !cfgAutoTrack || player->GetSession()->IsHeadless())
+            return;
+
+        for (TrackKind const& kind : TRACK_KINDS)
+        {
+            if (spell->GetSpellInfo()->Id != kind.spellId)
+                continue;
+
+            if (TrackingOff(player) & kind.offBit)
+            {
+                SetTracking(player, kind, true);
+                ChatHandler(player->GetSession()).PSendSysMessage("{} on your minimap: on.", kind.label);
+            }
+            return;
+        }
+    }
+
 private:
     static void DoScan(Player* player)
     {
@@ -495,34 +598,10 @@ private:
         bool hasHerbalism = player->GetSkillValue(SKILL_HERBALISM) > 0;
         bool hasMining    = player->GetSkillValue(SKILL_MINING)    > 0;
         bool hasSkinning  = player->GetSkillValue(SKILL_SKINNING)  > 0;
-        bool hasFishing   = player->HasSpell(43308) && player->GetSkillValue(SKILL_FISHING) > 0; // knows Find Fish (Weather-Beaten Journal) and has Fishing
 
-        // --- Minimap tracking (herbs, minerals, and fishing pools; skinning has no tracking spell) ---
+        // --- Minimap tracking ---
         if (cfgAutoTrack)
-        {
-            if (hasHerbalism && herbTrackBit &&
-                !player->HasFlag(PLAYER_TRACK_RESOURCES, herbTrackBit))
-                player->SetFlag(PLAYER_TRACK_RESOURCES, herbTrackBit);
-            else if (!hasHerbalism && herbTrackBit &&
-                     player->HasFlag(PLAYER_TRACK_RESOURCES, herbTrackBit))
-                player->RemoveFlag(PLAYER_TRACK_RESOURCES, herbTrackBit);
-
-            if (hasMining && mineTrackBit &&
-                !player->HasFlag(PLAYER_TRACK_RESOURCES, mineTrackBit))
-                player->SetFlag(PLAYER_TRACK_RESOURCES, mineTrackBit);
-            else if (!hasMining && mineTrackBit &&
-                     player->HasFlag(PLAYER_TRACK_RESOURCES, mineTrackBit))
-                player->RemoveFlag(PLAYER_TRACK_RESOURCES, mineTrackBit);
-
-            // Fishing pools: only when TrackFishing is on, so the stock Find Fish spell is untouched otherwise
-            if (cfgTrackFishing && fishTrackBit)
-            {
-                if (hasFishing && !player->HasFlag(PLAYER_TRACK_RESOURCES, fishTrackBit))
-                    player->SetFlag(PLAYER_TRACK_RESOURCES, fishTrackBit);
-                else if (!hasFishing && player->HasFlag(PLAYER_TRACK_RESOURCES, fishTrackBit))
-                    player->RemoveFlag(PLAYER_TRACK_RESOURCES, fishTrackBit);
-            }
-        }
+            ApplyTracking(player);
 
         if (!hasHerbalism && !hasMining && !hasSkinning)
             return;
@@ -571,6 +650,61 @@ private:
     }
 };
 
+// .nodetrack [<herbs, ore, fish, or all> <on or off>] (Tofu); without arguments it shows what is on.
+class AutoGatherCommandScript : public CommandScript
+{
+public:
+    AutoGatherCommandScript() : CommandScript("AutoGatherCommandScript") {}
+
+    Acore::ChatCommands::ChatCommandTable GetCommands() const override
+    {
+        static Acore::ChatCommands::ChatCommandTable commandTable =
+        {
+            { "nodetrack", HandleNodeTrackCommand, SEC_PLAYER, Acore::ChatCommands::Console::No }
+        };
+        return commandTable;
+    }
+
+    static bool HandleNodeTrackCommand(ChatHandler* handler, Optional<std::string> what, Optional<std::string> state)
+    {
+        Player* player = handler->GetPlayer();
+        if (!player)
+            return false;
+
+        if (!cfgEnable || !cfgAutoTrack)
+        {
+            handler->SendSysMessage("Node tracking is turned off on this server.");
+            return true;
+        }
+
+        if (what)
+        {
+            bool const all = *what == "all";
+            bool known = all;
+            for (TrackKind const& kind : TRACK_KINDS)
+                known = known || *what == kind.name;
+
+            if (!known || !state || (*state != "on" && *state != "off"))
+            {
+                handler->SendSysMessage("Type .nodetrack herbs, ore, fish, or all, then on or off.");
+                return true;
+            }
+
+            for (TrackKind const& kind : TRACK_KINDS)
+                if (all || *what == kind.name)
+                    SetTracking(player, kind, *state == "on");
+            ApplyTracking(player);
+        }
+
+        uint32 const off = TrackingOff(player);
+        std::string text;
+        for (TrackKind const& kind : TRACK_KINDS)
+            text += (text.empty() ? "" : ", ") + std::string(kind.label) + ((off & kind.offBit) ? " off" : " on");
+        handler->SendSysMessage("On your minimap: " + text + ".");
+        return true;
+    }
+};
+
 // ---------------------------------------------------------------------------
 // Entry point
 // ---------------------------------------------------------------------------
@@ -579,4 +713,5 @@ void AddSC_auto_gather()
 {
     new AutoGatherWorldScript();
     new AutoGatherPlayerScript();
+    new AutoGatherCommandScript();
 }
