@@ -10,6 +10,6 @@ Fork of [mod-auto-gather](https://github.com/thanhtong89/mod-auto-gather) by tha
 
 ## Install
 
-Clone into `modules/` of your AzerothCore source, re-run CMake, and rebuild. Copy `conf/mod_auto_gather.conf.dist` to `mod_auto_gather.conf`. Set `EnablePlayerSettings = 1` in `worldserver.conf` so each character's choice is saved.
+Clone into your AzerothCore source: `git clone https://github.com/Tofu-Worldview-AzerothCore/mod-tofu-auto-gather modules/mod-auto-gather`, re-run CMake, and rebuild. Copy `conf/mod_auto_gather.conf.dist` to `mod_auto_gather.conf`. Set `EnablePlayerSettings = 1` in `worldserver.conf` so each character's choice is saved.
 
 Maintained for [Tofu Worldview](https://github.com/Tofu-Worldview-AzerothCore).
