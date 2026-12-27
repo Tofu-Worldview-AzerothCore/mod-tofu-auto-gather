@@ -1,60 +1,15 @@
 # mod-auto-gather
 
-An AzerothCore module that automatically gathers mining nodes, herbs, and skinnable creatures as players walk near them. Loot goes directly into bags — no cast bars, no loot windows, no clicking.
+Fork of [mod-auto-gather](https://github.com/thanhtong89/mod-auto-gather) by thanhtong89, which gathers herbs, ore, and skinnable corpses as a player walks past, with no cast bar or loot window. This fork lets each character pick which nodes its minimap shows, and can add fishing pools.
 
-## Features
+<!-- screenshot: Herbs, ore, and fishing pools on the minimap (docs/mod-auto-gather.png) -->
 
-- **Auto-Loot Gathering Nodes** — Mining veins and herb nodes within range are automatically harvested. The node despawns and follows its normal respawn cycle.
-- **Auto-Skinning** — Dead creatures that have been fully looted and are flagged as skinnable are automatically skinned. Works with creatures that require Herbalism or Mining to skin as well.
-- **Minimap Tracking** — Herb and mineral tracking are automatically enabled on the minimap for players with the corresponding skill. Both can be active simultaneously (bypasses the normal one-tracking-spell limit).
-- **Tracking Choices** (Tofu fork) — `.nodetrack <herbs|ore|fish|all> <on|off>` picks what a character tracks, in any mix (`.nodetrack` alone shows the choice; everything is on by default). Casting Find Herbs, Find Minerals, or Find Fish turns that kind on again. Kept in player setting `mod-auto-gather` index 0 (bits of what is off: 1 herbs, 2 ore, 4 fish), so worldserver.conf needs `EnablePlayerSettings = 1`.
-- **Skill Progression** — Gathering skill-ups happen normally, using the same formulas as the base game. Elite creatures give bonus skinning skill-ups.
-- **Bag Space Safety** — All items are checked against available bag space before gathering. If bags are full, the node/corpse is left intact.
-- **Quest Items & Gold** — Quest loot and gold from gathering nodes are collected automatically.
+- `.nodetrack <herbs|ore|fish|all> <on|off>` sets what the minimap tracks. `.nodetrack` alone shows the current choice.
+- Casting Find Herbs, Find Minerals, or Find Fish turns that kind back on.
+- Fishing pools show for characters who know Find Fish when `AutoGather.TrackFishing = 1` (off by default).
 
-## Requirements
+## Install
 
-- AzerothCore with the latest source
+Clone into `modules/` of your AzerothCore source, re-run CMake, and rebuild. Copy `conf/mod_auto_gather.conf.dist` to `mod_auto_gather.conf`. Set `EnablePlayerSettings = 1` in `worldserver.conf` so each character's choice is saved.
 
-## Installation
-
-1. Clone into your `modules/` directory:
-   ```bash
-   cd modules
-   git clone https://github.com/YOUR_USERNAME/mod-auto-gather.git
-   ```
-2. Re-run CMake and rebuild the server.
-3. Copy `conf/mod_auto_gather.conf.dist` to your server's config directory as `mod_auto_gather.conf`.
-
-## Configuration
-
-All options are in `mod_auto_gather.conf`:
-
-| Option | Default | Description |
-|---|---|---|
-| `AutoGather.Enable` | `1` | Enable/disable the module entirely |
-| `AutoGather.Announce` | `1` | Show a chat message on login |
-| `AutoGather.AutoTrack` | `1` | Auto-enable minimap tracking for gathering professions |
-| `AutoGather.AutoLoot` | `1` | Auto-gather nodes and auto-skin creatures |
-| `AutoGather.LootRange` | `10.0` | Range in yards to trigger auto-gathering |
-| `AutoGather.ScanIntervalMs` | `1000` | Milliseconds between scans per player |
-| `AutoGather.AllowInCombat` | `0` | Allow gathering while in combat |
-| `AutoGather.AllowWhileMounted` | `1` | Allow gathering while mounted |
-
-All settings are hot-reloadable (`.reload config`).
-
-## How It Works
-
-Each player is scanned on a configurable timer. On each scan, the module:
-
-1. Checks player state (alive, not flying, not in a vehicle, not casting, not CC'd).
-2. Sets minimap tracking flags if the player has Herbalism or Mining.
-3. Searches nearby game objects for harvestable nodes matching the player's skill.
-4. Searches nearby dead creatures for skinnable corpses matching the player's skill.
-5. Gathers one node **or** skins one creature per cycle to keep the experience feeling natural.
-
-Players must have the actual gathering profession trained — the module respects skill requirements exactly as the base game does.
-
-## License
-
-This module is released under the [GNU GPL v2](https://www.gnu.org/licenses/old-licenses/gpl-2.0.html).
+Maintained for [Tofu Worldview](https://github.com/Tofu-Worldview-AzerothCore).
