@@ -533,9 +533,13 @@ public:
         if (!cfgEnable)
             return;
 
-        if (cfgAnnounce)
-            ChatHandler(player->GetSession()).PSendSysMessage(
-                "|cff00ff00[Auto-Gather]|r Module active. Gathering nodes and skinnable creatures will be auto-collected.");
+        if (!cfgAnnounce)
+            return;
+
+        if (cfgAutoLoot)
+            ChatHandler(player->GetSession()).PSendSysMessage("|cff00ff00[Auto-Gather]|r Module active. Gathering nodes and skinnable creatures will be auto-collected.");
+        else if (cfgAutoTrack)
+            ChatHandler(player->GetSession()).PSendSysMessage("|cff00ff00[Auto-Gather]|r Your minimap can track {} all at once. Pick which on the Journal's Services & Settings page (Character tab).", cfgTrackFishing ? "herbs, ore, and fishing pools" : "herbs and ore");
     }
 
     void OnPlayerUpdate(Player* player, uint32 p_time) override
